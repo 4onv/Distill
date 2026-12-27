@@ -718,3 +718,67 @@ def test_stop_reports_claude_settings_that_keep_changing(claude, monkeypatch):
     monkeypatch.setattr(service, "_parse", churn)
     with pytest.raises(ValueError, match="kept changing"):
         service.unset_claude(claude)
+
+
+@pytest.mark.parametrize(
+    ("env_var", "use_dummy_http_proxy"),
+    [
+        ("HTTP_PROXY", True),
+        ("ALL_PROXY", False),
+    ],
+)
+def test_wait_up_ignores_proxy_env(monkeypatch, env_var, use_dummy_http_proxy):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from distill.cli import service as cli_service
+
+    class HealthHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/distill/health" else 404)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    class DummyProxyHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(502)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    for var in (
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    health_server = HTTPServer(("127.0.0.1", 0), HealthHandler)
+    health_port = health_server.server_address[1]
+    threading.Thread(target=health_server.serve_forever, daemon=True).start()
+
+    dummy_proxy = None
+    try:
+        if use_dummy_http_proxy:
+            dummy_proxy = HTTPServer(("127.0.0.1", 0), DummyProxyHandler)
+            proxy_port = dummy_proxy.server_address[1]
+            threading.Thread(target=dummy_proxy.serve_forever, daemon=True).start()
+            monkeypatch.setenv(env_var, f"http://127.0.0.1:{proxy_port}")
+        else:
+            monkeypatch.setenv(env_var, "socks5://127.0.0.1:1080")
+
+        assert cli_service.wait_up(health_port, secs=2) is True
+    finally:
+        health_server.shutdown()
+        health_server.server_close()
+        if dummy_proxy is not None:
+            dummy_proxy.shutdown()
+            dummy_proxy.server_close()
