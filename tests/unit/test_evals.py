@@ -228,7 +228,7 @@ def test_parses_checks_every_fenced_block():
     assert not checks.parses(two)
 
 
-@pytest.mark.parametrize("label", ["python", "python3", "python  ", "py", ""])
+@pytest.mark.parametrize("label", ["python", "python3", "python  ", "py", "", "Python", "PYTHON3", "Py"])
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_python_fence_labels(label, newline):
     answer = newline.join(
@@ -239,9 +239,10 @@ def test_python_fence_labels(label, newline):
     assert checks.docstring(answer)
 
 
+@pytest.mark.parametrize("label", ["python3", "Python", "PYTHON3", "Py"])
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
-def test_parses_checks_a_broken_python3_block(newline):
-    broken = newline.join(["```python3", "def f(:", "```"])
+def test_parses_checks_a_broken_python_block(label, newline):
+    broken = newline.join([f"```{label}", "def f(:", "```"])
     two = "```python\ndef test_a():\n    pass\n```\ntext\n" + broken
     assert not checks.parses(two)
     assert not checks.unit_test(two)
